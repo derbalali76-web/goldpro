@@ -906,7 +906,7 @@ window.showGTBalance=()=>{
 };
 window.openGiveTake=(t)=>{
     gtType=(t==='give')?'give':'take';
-    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v150';
+    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v151';
     document.getElementById('gtSaveBtn').className=t==='give'?'bg':'br';
     document.getElementById('gtCustomer').value='';
     document.getElementById('gtAmount').value='';
@@ -3978,47 +3978,77 @@ window.switchPage=(p)=>{
     }
 };
 
-/* ═══════════ LIVE SPOT PRICE ═══════════ */
+/* ═══════════ LIVE SPOT PRICE ═══════════
+   المصادر تُطلب معاً بالتوازي (مهلة 4 ث لكل مصدر)، ثم يُختار الأدق:
+   1) Swissquote — سعر الوسيط اللحظي (متوسط bid/ask) — نفس ما يظهر في منصّات التداول
+   2) gold-api.com — مقبول فقط إن كان تحديثه حديثاً (أقل من 3 دقائق)
+   3) Binance PAXG/USDT — احتياطي لحظي (توكن مغطّى بالذهب، فرق بسيط عن السعر الفوري) */
+let _spotBusy=false, _spotSrc='', _spotAt=0;
+function _fetchT(url,ms){
+    const c=new AbortController(); const t=setTimeout(()=>c.abort(),ms||4000);
+    return fetch(url,{cache:'no-store',signal:c.signal}).finally(()=>clearTimeout(t));
+}
+async function _spotSwissquote(){
+    const r=await _fetchT('https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD');
+    if(!r.ok)throw 0;
+    const arr=await r.json();
+    let best=null;
+    (Array.isArray(arr)?arr:[]).forEach(q=>{
+        const sp=(q.spreadProfilePrices||[]); const p=sp.find(x=>x.spreadProfile==='prime')||sp[0];
+        if(p&&p.bid>0&&p.ask>0&&(!best||(q.ts||0)>best.ts))best={price:(p.bid+p.ask)/2,ts:q.ts||Date.now()};
+    });
+    if(!best)throw 0;
+    return {price:best.price,ts:best.ts,src:'Swissquote'};
+}
+async function _spotGoldApi(){
+    const r=await _fetchT('https://api.gold-api.com/price/XAU?t='+Date.now());
+    if(!r.ok)throw 0;
+    const d=await r.json();
+    if(!(d&&d.price>0))throw 0;
+    const ts=d.updatedAt?Date.parse(d.updatedAt):Date.now();
+    return {price:d.price,ts:isNaN(ts)?Date.now():ts,src:'gold-api'};
+}
+async function _spotPaxg(){
+    const r=await _fetchT('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT');
+    if(!r.ok)throw 0;
+    const d=await r.json(); const p=parseFloat(d&&d.price);
+    if(!(p>0))throw 0;
+    return {price:p,ts:Date.now(),src:'PAXG'};
+}
 async function fetchSpotPrice(){
+    if(_spotBusy)return;                       /* لا تتراكم الطلبات إن تأخّر الرد */
+    _spotBusy=true;
     const el=document.getElementById('spotPriceDisplay');
     const badge=document.getElementById('spotBadge');
     const fmt2=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-    const show=(price)=>{
-        el.textContent='XAU '+fmt2(price)+' $/أوقية';
-        badge.classList.remove('spot-loading');
-        badge.title='سعر الذهب العالمي اللحظي (XAU/USD) — آخر تحديث: '+new Date().toLocaleTimeString('ar-DZ');
-        if(typeof _refreshDubaiSell==='function') _refreshDubaiSell();
-    };
-    /* 1. gold-api.com — مجاني، يدعم CORS */
     try{
-        const r=await fetch('https://api.gold-api.com/price/XAU',{cache:'no-store'});
-        if(!r.ok)throw new Error();
-        const d=await r.json();
-        const price=d?.price;
-        if(price&&!isNaN(price)){liveSpotPrice=price;show(price);autoCalcDubai();return}
-    }catch{}
-    /* 2. metals.live — احتياطي */
-    try{
-        const r=await fetch('https://api.metals.live/v1/spot/gold',{cache:'no-store'});
-        if(!r.ok)throw new Error();
-        const d=await r.json();
-        const price=d?.price??d?.gold??d?.[0]?.gold;
-        if(price&&!isNaN(price)){liveSpotPrice=price;show(price);autoCalcDubai();return}
-    }catch{}
-    /* 3. gold-api بمسار مانع للتخزين — احتياطي ثانٍ */
-    try{
-        const r=await fetch('https://api.gold-api.com/price/XAU?t='+Date.now(),{cache:'no-store'});
-        if(r.ok){ const d=await r.json(); const price=d?.price;
-            if(price&&!isNaN(price)){liveSpotPrice=price;show(price);autoCalcDubai();return} }
-    }catch{}
-    /* 4. فشل كل المصادر — أبقِ آخر سعر معروف بدل «غير متاح» */
-    if(liveSpotPrice>0){
-        el.textContent='XAU '+fmt2(liveSpotPrice)+' $ (آخر سعر)';
-        badge.classList.remove('spot-loading');
-    }else{
-        el.textContent='السعر غير متاح';
-        badge.classList.add('spot-loading');
-    }
+        const [sq,ga,px]=await Promise.allSettled([_spotSwissquote(),_spotGoldApi(),_spotPaxg()]);
+        const ok=x=>x.status==='fulfilled'?x.value:null;
+        const now=Date.now();
+        let pick=ok(sq);
+        const g=ok(ga);
+        if(!pick&&g&&(now-g.ts)<3*60*1000)pick=g;   /* gold-api فقط إن كان حديثاً */
+        if(!pick)pick=ok(px);
+        if(!pick&&g)pick=g;                          /* آخر ملاذ: gold-api ولو قديماً */
+        if(pick){
+            liveSpotPrice=pick.price; _spotSrc=pick.src; _spotAt=pick.ts;
+            if(el)el.textContent='XAU '+fmt2(pick.price)+' $/أوقية';
+            if(badge){
+                badge.classList.remove('spot-loading');
+                badge.title='سعر الذهب اللحظي (XAU/USD) — المصدر: '+pick.src+' — '+new Date(pick.ts).toLocaleTimeString('ar-DZ');
+            }
+            try{ if(typeof _refreshDubaiSell==='function')_refreshDubaiSell(); }catch(e){}
+            try{ autoCalcDubai(); }catch(e){}
+            return;
+        }
+        if(liveSpotPrice>0){
+            if(el)el.textContent='XAU '+fmt2(liveSpotPrice)+' $ (آخر سعر)';
+            if(badge)badge.classList.remove('spot-loading');
+        }else{
+            if(el)el.textContent='السعر غير متاح';
+            if(badge)badge.classList.add('spot-loading');
+        }
+    }finally{ _spotBusy=false; }
 }
 
 
