@@ -776,6 +776,8 @@ function _fbInitialLoad(){
         }
     });
 
+    /* المستمع اللحظي يُركَّب أولاً: الـ once التالية تُخدَم من نفس التنزيل بدل تنزيل كامل السجل مرتين */
+    _startFbSync();
     /* تحميل الأحداث من Firebase */
     _baseRef.child('events').once('value',snap=>{
         const evData=snap.val();
@@ -822,6 +824,16 @@ function _debouncedReproject(){
     clearTimeout(_reprojectTimer);
     _reprojectTimer=setTimeout(()=>{ _reproject(); _scheduleLsSave(); },100);
 }
+/* عند العودة للتطبيق بعد غياب: أعِد وصل القناة فوراً — الهاتف يُبقي اتصالاً «ميتاً» في الخلفية فتتأخر التحديثات */
+let _hiddenAt=0;
+try{
+    document.addEventListener('visibilitychange',()=>{
+        if(document.hidden){ _hiddenAt=Date.now(); return; }
+        if(_hiddenAt&&Date.now()-_hiddenAt>15000&&_fbListening){ try{_replugRTDB();}catch(e){} }
+        _hiddenAt=0;
+    });
+    window.addEventListener('online',()=>{ if(_fbListening){ try{_replugRTDB();}catch(e){} } });
+}catch(e){}
 /* ضمان عدم فقدان الكاش: احفظ فوراً عند تصغير/إغلاق التطبيق */
 try{
     document.addEventListener('visibilitychange',()=>{ if(document.hidden)_flushLsSave(); });
@@ -829,6 +841,12 @@ try{
 }catch(e){}
 
 /* ═══════════ REALTIME SYNC — استماع للأحداث الجديدة من أجهزة أخرى ═══════════ */
+let _seenIds=new Set();
+function _isKnownEvt(id){
+    /* يُعاد بناء الفهرس فقط إن تغيّر السجل من مكان آخر (إضافة محلية/حذف) — وإلا فحص فوري O(1) */
+    if(_seenIds.size!==_allEvents.length)_seenIds=new Set(_allEvents.map(e=>e&&e.id));
+    return _seenIds.has(id);
+}
 function _startFbSync(){
     if(_fbListening)return;
     _fbListening=true;
@@ -836,15 +854,15 @@ function _startFbSync(){
         if(_importing)return;
         const evt=snap.val();
         if(!evt||!evt.id)return;
-        if(_allEvents.find(e=>e.id===evt.id))return;
-        _allEvents.push(evt);
+        if(_isKnownEvt(evt.id))return;
+        _allEvents.push(evt); _seenIds.add(evt.id);
         _debouncedReproject();
     },_fbErr);
     _baseRef.child('events').on('child_removed',snap=>{
         if(_importing)return;
         const evt=snap.val();
         if(!evt||!evt.id)return;
-        _allEvents=_allEvents.filter(e=>e.id!==evt.id);
+        _allEvents=_allEvents.filter(e=>e.id!==evt.id); _seenIds.delete(evt.id);
         _debouncedReproject();
     },_fbErr);
 }
