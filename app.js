@@ -906,7 +906,7 @@ window.showGTBalance=()=>{
 };
 window.openGiveTake=(t)=>{
     gtType=(t==='give')?'give':'take';
-    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v153';
+    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v154';
     document.getElementById('gtSaveBtn').className=t==='give'?'bg':'br';
     document.getElementById('gtCustomer').value='';
     document.getElementById('gtAmount').value='';
@@ -4008,6 +4008,14 @@ async function _spotGoldApi(){
     const ts=d.updatedAt?Date.parse(d.updatedAt):Date.now();
     return {price:d.price,ts:isNaN(ts)?Date.now():ts,src:'gold-api'};
 }
+async function _spotGoldPriceOrg(){
+    const r=await _fetchT('https://data-asg.goldprice.org/dbXRates/USD');
+    if(!r.ok)throw 0;
+    const d=await r.json();
+    const it=(d&&d.items||[]).find(x=>x&&x.xauPrice>0);
+    if(!it)throw 0;
+    return {price:it.xauPrice,ts:d.ts||Date.now(),src:'goldprice'};
+}
 async function _spotPaxg(){
     const r=await _fetchT('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT');
     if(!r.ok)throw 0;
@@ -4022,18 +4030,28 @@ async function fetchSpotPrice(){
     const badge=document.getElementById('spotBadge');
     const fmt2=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
     try{
-        const [sq,ga,px]=await Promise.allSettled([_spotSwissquote(),_spotGoldApi(),_spotPaxg()]);
+        const [sq,gp,ga,px]=await Promise.allSettled([_spotSwissquote(),_spotGoldPriceOrg(),_spotGoldApi(),_spotPaxg()]);
         const ok=x=>x.status==='fulfilled'?x.value:null;
         const now=Date.now();
-        let pick=ok(sq);
         const g=ok(ga);
-        if(!pick&&g&&(now-g.ts)<3*60*1000)pick=g;   /* gold-api فقط إن كان حديثاً */
+        /* الترتيب: Swissquote ← goldprice.org ← gold-api (إن كان عمره < 15 د) ← PAXG (فرق ثابت عن السعر الفوري) */
+        let pick=ok(sq)||ok(gp);
+        if(!pick&&g&&(now-g.ts)<15*60*1000)pick=g;
         if(!pick)pick=ok(px);
-        if(!pick&&g)pick=g;                          /* آخر ملاذ: gold-api ولو قديماً */
+        if(!pick&&g)pick=g;
+        /* سطر تشخيص: حالة كل مصدر — لمعرفة ما يعمل على هذا الجهاز */
+        try{
+            const f2=v=>v.toLocaleString('en-US',{maximumFractionDigits:2});
+            const one=(n,x)=>{ const v=ok(x); if(!v)return n+' ✗'; const a=Math.round((now-v.ts)/60000); return n+' '+f2(v.price)+(a>1?' ('+a+'د)':''); };
+            let dg=document.getElementById('spotDiag');
+            const pop=document.getElementById('pricePop');
+            if(!dg&&pop){ dg=document.createElement('div'); dg.id='spotDiag'; dg.style.cssText='font-size:.58rem;color:var(--t3);text-align:center;direction:ltr;padding:.15rem .4rem;line-height:1.5'; pop.appendChild(dg); }
+            if(dg)dg.textContent=[one('SQ',sq),one('GP',gp),one('GA',ga),one('PAXG',px)].join(' · ');
+        }catch(e){}
         if(pick){
             liveSpotPrice=pick.price; _spotSrc=pick.src; _spotAt=pick.ts;
             /* المصدر ووقت السعر ظاهران في الشارة (لا تلميحات على الهاتف) */
-            const _sl={Swissquote:'SQ','gold-api':'GA',PAXG:'PAXG'}[pick.src]||pick.src;
+            const _sl={Swissquote:'SQ',goldprice:'GP','gold-api':'GA',PAXG:'PAXG ⚠️'}[pick.src]||pick.src;
             const _age=Math.max(0,Math.round((Date.now()-pick.ts)/1000));
             if(el)el.innerHTML='XAU '+fmt2(pick.price)+' $ <small style="opacity:.75;font-size:.62rem">· '+_sl+(_age>90?' · قبل '+Math.round(_age/60)+'د':'')+'</small>';
             if(badge){
