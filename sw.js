@@ -1,5 +1,5 @@
 /* sw.js — Network-First مع Cache offline */
-const CACHE = 'goldpro-v154';
+const CACHE = 'goldpro-v155';
 const ASSETS = [
   './',
   './index.html',
