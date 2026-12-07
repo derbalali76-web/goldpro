@@ -906,7 +906,7 @@ window.showGTBalance=()=>{
 };
 window.openGiveTake=(t)=>{
     gtType=(t==='give')?'give':'take';
-    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v152';
+    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v153';
     document.getElementById('gtSaveBtn').className=t==='give'?'bg':'br';
     document.getElementById('gtCustomer').value='';
     document.getElementById('gtAmount').value='';
@@ -4032,7 +4032,10 @@ async function fetchSpotPrice(){
         if(!pick&&g)pick=g;                          /* آخر ملاذ: gold-api ولو قديماً */
         if(pick){
             liveSpotPrice=pick.price; _spotSrc=pick.src; _spotAt=pick.ts;
-            if(el)el.textContent='XAU '+fmt2(pick.price)+' $/أوقية';
+            /* المصدر ووقت السعر ظاهران في الشارة (لا تلميحات على الهاتف) */
+            const _sl={Swissquote:'SQ','gold-api':'GA',PAXG:'PAXG'}[pick.src]||pick.src;
+            const _age=Math.max(0,Math.round((Date.now()-pick.ts)/1000));
+            if(el)el.innerHTML='XAU '+fmt2(pick.price)+' $ <small style="opacity:.75;font-size:.62rem">· '+_sl+(_age>90?' · قبل '+Math.round(_age/60)+'د':'')+'</small>';
             if(badge){
                 badge.classList.remove('spot-loading');
                 badge.title='سعر الذهب اللحظي (XAU/USD) — المصدر: '+pick.src+' — '+new Date(pick.ts).toLocaleTimeString('ar-DZ');
