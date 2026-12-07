@@ -530,6 +530,7 @@ function openSettings(){
     if(isAdmin)renderUsersList();
     try{ const vi=document.getElementById('visionKeyInput'); if(vi)vi.value=_getVisionKey(); }catch(e){}
     try{ const _tc=document.getElementById('tbTrashCount'); if(_tc){ const n=(window._tarbahTrash||[]).length; _tc.textContent=n?'('+n+')':''; } }catch(e){}
+    try{ const sw=document.getElementById('spotWorkerInput'); if(sw)sw.value=_spotWorkerUrl(); }catch(e){}
     /* إعدادات تلغرام */
     try{
         const tt=document.getElementById('tgToken'), tc=document.getElementById('tgChat'), ta=document.getElementById('tgAuto');
@@ -906,7 +907,7 @@ window.showGTBalance=()=>{
 };
 window.openGiveTake=(t)=>{
     gtType=(t==='give')?'give':'take';
-    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v155';
+    document.getElementById('gtTitle').textContent=(t==='give'?'🟢 تسليم (أعطيت)':'🔴 استلام (قبضت)')+' • v157';
     document.getElementById('gtSaveBtn').className=t==='give'?'bg':'br';
     document.getElementById('gtCustomer').value='';
     document.getElementById('gtAmount').value='';
@@ -1558,6 +1559,15 @@ window._renderLiqAudit=()=>{
         </tr>`;
     }).join('')+(L.length>MAX?`<tr><td colspan="4" style="padding:.6rem;text-align:center;color:var(--t3);font-size:.72rem">عُرضت آخر ${MAX} من ${L.length} — استعمل البحث للمزيد</td></tr>`:'')
       +(!L.length?'<tr><td colspan="4" style="padding:1rem;text-align:center;color:var(--t3)">لا عمليات</td></tr>':'');
+};
+window.saveSpotWorker=()=>{
+    let v=(document.getElementById('spotWorkerInput').value||'').trim();
+    if(v&&!/^https:\/\//i.test(v))v='https://'+v;
+    try{localStorage.setItem('gp_spot_worker',v);}catch(e){}
+    if(typeof _resetSpotRoute==='function')_resetSpotRoute();
+    if(typeof _scheduleSave==='function')_scheduleSave();      /* يصل للأجهزة الأخرى */
+    toast(v?'✅ حُفظ رابط خادم السعر — جاري الجلب…':'تم مسح رابط خادم السعر','success');
+    try{fetchSpotPrice();}catch(e){}
 };
 window.saveTelegramConfig=()=>{
     const t=(document.getElementById('tgToken').value||'').trim();
@@ -4013,18 +4023,22 @@ async function _pGA(url){
     if(Date.now()-ts>15*60*1000)throw 0;          /* سعر قديم = مرفوض */
     return {price:d.price,ts};
 }
-/* المسارات بالترتيب: مباشر أولاً، ثم عبر الوسطاء */
+/* خادم السعر الخاص (Cloudflare Worker) — رابطه من الإعدادات، يُزامَن بين الأجهزة */
+function _spotWorkerUrl(){ try{return (localStorage.getItem('gp_spot_worker')||'').trim();}catch(e){return '';} }
+async function _pW(){
+    const u=_spotWorkerUrl(); if(!u)throw 0;
+    const r=await _fetchT(u+(u.includes('?')?'&':'?')+'t='+Date.now()); if(!r.ok)throw 0;
+    const d=await r.json(); if(!(d&&d.price>0))throw 0;
+    return {price:d.price,ts:d.ts||Date.now(),wsrc:d.src};
+}
+/* المسارات بالترتيب: الخادم الخاص أولاً، ثم المصادر المباشرة */
 const _SPOT_ROUTES=[
+    ['W',      ()=>_pW()],
     ['SQ',     ()=>_pSQ(_SQ_URL)],
     ['GP',     ()=>_pGP(_GP_URL)],
     ['GA',     ()=>_pGA(_GA_URL+'?t='+Date.now())],
-    ['SQ·R1',  ()=>_pSQ(_px1(_SQ_URL))],
-    ['SQ·R2',  ()=>_pSQ(_px2(_SQ_URL))],
-    ['SQ·R3',  ()=>_pSQ(_px3(_SQ_URL))],
-    ['GP·R1',  ()=>_pGP(_px1(_GP_URL))],
-    ['GA·R1',  ()=>_pGA(_px1(_GA_URL))],
-    ['GA·R2',  ()=>_pGA(_px2(_GA_URL))],
 ];
+window._resetSpotRoute=()=>{ _spotRoute=-1; _spotScanAt=0; };
 function _spotDiagSet(txt){
     try{
         let dg=document.getElementById('spotDiag');
@@ -4033,7 +4047,40 @@ function _spotDiagSet(txt){
         if(dg)dg.textContent=txt;
     }catch(e){}
 }
+/* ═══ بث Deriv الحي (WebSocket) — XAU/USD لحظياً مع كل حركة، بلا خادم ═══ */
+const _DV={ws:null,price:0,ts:0,state:'—',retry:0,ping:null,lastShow:0};
+function _derivStart(){
+    if(_DV.ws&&(_DV.ws.readyState===0||_DV.ws.readyState===1))return;
+    try{
+        const ws=new WebSocket('wss://ws.derivws.com/websockets/v3?app_id=1089');
+        _DV.ws=ws; _DV.state='…';
+        ws.onopen=()=>{
+            _DV.state='✓'; _DV.retry=0;
+            ws.send(JSON.stringify({ticks:'frxXAUUSD',subscribe:1}));
+            clearInterval(_DV.ping); _DV.ping=setInterval(()=>{ try{ws.readyState===1&&ws.send('{"ping":1}');}catch(e){} },30000);
+        };
+        ws.onmessage=(m)=>{
+            let d; try{d=JSON.parse(m.data);}catch(e){return;}
+            if(d.error){ _DV.state='✗ '+(d.error.code||''); return; }
+            if(d.msg_type==='tick'&&d.tick&&d.tick.quote>0){
+                _DV.price=+d.tick.quote; _DV.ts=(d.tick.epoch?d.tick.epoch*1000:Date.now()); _DV.state='✓';
+                /* حدّث الشارة فوراً مع كل حركة (مرة في الثانية على الأكثر) */
+                if(Date.now()-_DV.lastShow>1000){ _DV.lastShow=Date.now(); try{fetchSpotPrice();}catch(e){} }
+            }
+        };
+        ws.onerror=()=>{ _DV.state='✗'; };
+        ws.onclose=()=>{
+            clearInterval(_DV.ping); _DV.ws=null; if(_DV.state==='✓')_DV.state='…';
+            _DV.retry=Math.min(_DV.retry+1,6);
+            setTimeout(_derivStart,Math.min(30000,1000*Math.pow(2,_DV.retry)));   /* إعادة اتصال تدريجية */
+        };
+    }catch(e){ _DV.state='✗'; }
+}
+/* عند العودة للتطبيق: إن انقطع البث أعِد الاتصال فوراً */
+try{ document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&(!_DV.ws||Date.now()-_DV.ts>20000)){ try{_DV.ws&&_DV.ws.close();}catch(e){} _DV.retry=0; _derivStart(); } }); }catch(e){}
+
 async function fetchSpotPrice(){
+    if(!_DV.ws&&_DV.state==='—')_derivStart();
     if(_spotBusy)return;
     _spotBusy=true;
     const el=document.getElementById('spotPriceDisplay');
@@ -4041,8 +4088,10 @@ async function fetchSpotPrice(){
     const fmt2=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
     try{
         let got=null, gotName='';
+        /* ⓪ بث Deriv الحي — إن وصلت حركة خلال آخر دقيقة فلا حاجة لأي طلب */
+        if(_DV.price>0&&Date.now()-_DV.ts<60000){ got={price:_DV.price,ts:_DV.ts}; gotName='DV'; }
         /* ① المسار الذي نجح آخر مرة — طلب واحد فقط */
-        if(_spotRoute>=0){
+        if(!got&&_spotRoute>=0){
             try{ got=await _SPOT_ROUTES[_spotRoute][1](); gotName=_SPOT_ROUTES[_spotRoute][0]; }catch(e){ got=null; }
         }
         /* ② فشل أو أول مرة: جرّب كل المسارات معاً واختر أول ناجح بالترتيب (مسح كامل كل 15 ث على الأكثر) */
@@ -4050,11 +4099,13 @@ async function fetchSpotPrice(){
             _spotScanAt=Date.now();
             const res=await Promise.allSettled(_SPOT_ROUTES.map(r=>r[1]()));
             const i=res.findIndex(x=>x.status==='fulfilled');
-            _spotDiagSet(_SPOT_ROUTES.map((r,k)=>r[0]+(res[k].status==='fulfilled'?' ✓':' ✗')).join(' · '));
+            _spotDiagSet('DV '+_DV.state+' · '+_SPOT_ROUTES.map((r,k)=>r[0]+(res[k].status==='fulfilled'?' ✓':' ✗')).join(' · '));
             if(i>=0){ got=res[i].value; gotName=_SPOT_ROUTES[i][0]; _spotRoute=i; }
             else _spotRoute=-1;
         }
         if(got){
+            if(gotName==='DV')_spotDiagSet('DV ✓ بث حي · '+new Date(got.ts).toLocaleTimeString('fr-FR'));
+            if(got.wsrc)gotName={Swissquote:'SQ',Yahoo:'YH','gold-api':'GA'}[got.wsrc]||got.wsrc;
             liveSpotPrice=got.price; _spotSrc=gotName; _spotAt=got.ts;
             const age=Math.max(0,Math.round((Date.now()-got.ts)/1000));
             if(el)el.innerHTML='XAU '+fmt2(got.price)+' $ <small style="opacity:.75;font-size:.62rem">· '+gotName+(age>90?' · قبل '+Math.round(age/60)+'د':'')+'</small>';

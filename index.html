@@ -12,15 +12,15 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#01406c">
     <title>Calculator</title>
-    <link rel="manifest" href="manifest.json?v=155">
-    <link rel="icon" type="image/png" sizes="192x192" href="icons/calc-192.png?v=155">
-    <link rel="icon" type="image/png" sizes="512x512" href="icons/calc-512.png?v=155">
+    <link rel="manifest" href="manifest.json?v=157">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/calc-192.png?v=157">
+    <link rel="icon" type="image/png" sizes="512x512" href="icons/calc-512.png?v=157">
     <!-- أيقونات Apple (iPhone/iPad) — كل المقاسات لضمان الظهور -->
-    <link rel="apple-touch-icon" href="icons/calc-180.png?v=155">
-    <link rel="apple-touch-icon" sizes="180x180" href="icons/calc-180.png?v=155">
-    <link rel="apple-touch-icon" sizes="167x167" href="icons/calc-167.png?v=155">
-    <link rel="apple-touch-icon" sizes="152x152" href="icons/calc-152.png?v=155">
-    <link rel="apple-touch-icon" sizes="120x120" href="icons/calc-120.png?v=155">
+    <link rel="apple-touch-icon" href="icons/calc-180.png?v=157">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/calc-180.png?v=157">
+    <link rel="apple-touch-icon" sizes="167x167" href="icons/calc-167.png?v=157">
+    <link rel="apple-touch-icon" sizes="152x152" href="icons/calc-152.png?v=157">
+    <link rel="apple-touch-icon" sizes="120x120" href="icons/calc-120.png?v=157">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <!-- تحميل غير حاجب: النصّ يظهر فوراً بخطّ احتياطي عربي ثم يُبدَّل -->
@@ -72,7 +72,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
-    <link rel="stylesheet" href="./style.css?v=155">
+    <link rel="stylesheet" href="./style.css?v=157">
 </head>
 <body>
 <!-- ═══════════ قناع الآلة الحاسبة (تصميم فاتح · الكود 0505 يكشف التطبيق) ═══════════ -->
@@ -965,6 +965,13 @@
         </button>
     </div>
     <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)">
+    <!-- خادم سعر الذهب الفوري (Cloudflare Worker) -->
+    <div style="margin-bottom:.6rem;padding:.7rem;border:1.5px solid #d4a017;border-radius:10px;background:rgba(212,160,23,.07)">
+        <p style="font-size:.78rem;font-weight:900;color:#b8860b;margin:0 0 .4rem;text-align:right">💰 خادم سعر الذهب الفوري</p>
+        <input type="text" id="spotWorkerInput" placeholder="https://goldpro-spot.xxxx.workers.dev" autocomplete="off" dir="ltr"
+            style="width:100%;box-sizing:border-box;padding:.5rem;border:1.5px solid var(--border);border-radius:8px;font-family:monospace;font-size:.74rem;background:var(--card);color:var(--t);margin-bottom:.4rem">
+        <button onclick="saveSpotWorker()" style="width:100%;padding:.5rem;border-radius:8px;border:none;background:#d4a017;color:#fff;font-weight:800;cursor:pointer;font-family:inherit;font-size:.76rem">💾 حفظ الرابط</button>
+    </div>
     <!-- إرسال النسخة الاحتياطية تلقائياً إلى تلغرام -->
     <div style="margin-bottom:.6rem;padding:.7rem;border:1.5px solid #229ED9;border-radius:10px;background:rgba(34,158,217,.07)">
         <p style="font-size:.78rem;font-weight:900;color:#229ED9;margin:0 0 .5rem;text-align:right">✈️ النسخ الاحتياطي إلى تلغرام</p>
@@ -1034,13 +1041,13 @@
 
 
 <!-- ═══ ملفات JS ═══ -->
-<script src="./firebase.js?v=155"></script>
-<script src="./app.js?v=155"></script>
-<script src="./assistant.js?v=155"></script>
-<script src="./inventory.js?v=155"></script>
-<script src="./invoice.js?v=155"></script>
-<script src="./raffinage.js?v=155"></script>
-<script src="./auth.js?v=155"></script>
+<script src="./firebase.js?v=157"></script>
+<script src="./app.js?v=157"></script>
+<script src="./assistant.js?v=157"></script>
+<script src="./inventory.js?v=157"></script>
+<script src="./invoice.js?v=157"></script>
+<script src="./raffinage.js?v=157"></script>
+<script src="./auth.js?v=157"></script>
 
 
 <!-- ═══ شاشة السيريل نامبر ═══ -->
